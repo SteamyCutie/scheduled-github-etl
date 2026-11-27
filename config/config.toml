@@ -1,0 +1,7 @@
+[github]
+organizations = ["pola-rs"]
+repositories = ["pola-rs/polars", "dlt-hub/dlt", "duckdb/duckdb"]
+active_days = 180
+
+[warehouse]
+path = "data/output.duckdb"

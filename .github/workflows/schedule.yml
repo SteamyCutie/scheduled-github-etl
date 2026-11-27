@@ -1,0 +1,52 @@
+name: Daily repository snapshot
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: daily-warehouse
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      RUNTIME__DLTHUB_TELEMETRY: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -v
+      - name: Restore previous warehouse
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous=$(gh run list --workflow schedule.yml --branch "$GITHUB_REF_NAME" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [[ -n "$previous" ]]; then
+            gh run download "$previous" --name warehouse --dir "$RUNNER_TEMP/previous"
+            test -s "$RUNNER_TEMP/previous/output.duckdb"
+            cp "$RUNNER_TEMP/previous/output.duckdb" data/output.duckdb
+            echo "Restored warehouse from run $previous"
+          else
+            echo "Starting from checked-in seed"
+          fi
+      - name: Collect and publish snapshot
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python -m src.main | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: warehouse
+          path: data/output.duckdb
+          retention-days: 90
+          if-no-files-found: error
